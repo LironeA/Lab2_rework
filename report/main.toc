@@ -1,0 +1,23 @@
+\xpg@aux {}{ukrainian}
+\contentsline {section}{\numberline {1}Постановка задачі}{3}{section.1}%
+\contentsline {section}{\numberline {2}Формування вимог до системи}{4}{section.2}%
+\contentsline {section}{\numberline {3}Огляд використаних технологій}{6}{section.3}%
+\contentsline {section}{\numberline {4}Архітектура рішення}{7}{section.4}%
+\contentsline {section}{\numberline {5}Формальна модель системи}{8}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Стани автомата}{8}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Результати операцій}{9}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}Модель рецепта та ресурсів}{9}{subsection.5.3}%
+\contentsline {section}{\numberline {6}Валідація меню і ресурсів}{11}{section.6}%
+\contentsline {section}{\numberline {7}Інваріант коректності Valid()}{13}{section.7}%
+\contentsline {section}{\numberline {8}Workflow кавового автомата}{15}{section.8}%
+\contentsline {section}{\numberline {9}Контракти методів}{17}{section.9}%
+\contentsline {section}{\numberline {10}Абстрактний банківський термінал}{19}{section.10}%
+\contentsline {section}{\numberline {11}Списання ресурсів}{21}{section.11}%
+\contentsline {section}{\numberline {12}Властивості, перевірені Dafny}{22}{section.12}%
+\contentsline {section}{\numberline {13}Генерація C\# коду}{23}{section.13}%
+\contentsline {section}{\numberline {14}Демонстраційна консольна програма}{24}{section.14}%
+\contentsline {section}{\numberline {15}Результати верифікації}{25}{section.15}%
+\contentsline {section}{\numberline {16}Обмеження моделі}{26}{section.16}%
+\contentsline {section}{\MakeTextUppercase []{Висновки}}{27}{section.16}%
+\contentsline {section}{\numberline {А}Короткі відомості про структуру проєкту}{29}{section.appendix.1}%
+\contentsline {section}{\numberline {Б}Приклад запуску демонстраційного сценарію}{30}{section.appendix.2}%

@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="CoffeeMachine.Core/CoffeeMachine.Core.csproj" />
+  <Project Path="CoffeeMachine.UI/CoffeeMachine.UI.csproj" />
+</Solution>

@@ -1,0 +1,801 @@
+\documentclass[14pt]{extarticle}
+\usepackage{knu-fcc-style}
+
+% The template already configures fontspec/polyglossia for XeLaTeX/LuaLaTeX.
+% These lines make the font choice explicit for the final PDF.
+\ifPDFTeX\else
+  \setmainfont{Times New Roman}
+  \renewfontfamily\cyrillicfont{Times New Roman}[Script=Cyrillic]
+\fi
+
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{makecell}
+\usepackage{graphicx}
+\usepackage{adjustbox}
+\usepackage{xurl}
+\usepackage{listings}
+\usepackage{ragged2e}
+
+\urlstyle{same}
+\renewcommand{\UrlFont}{\ttfamily\small}
+\newcommand{\Ident}[1]{\nolinkurl{#1}}
+\newcommand{\ProjectRoot}{D:\textbackslash CSC\textbackslash 5th\textbackslash S2\textbackslash FMSD\textbackslash Lab2\_rework}
+
+\lstdefinelanguage{Dafny}{
+  morekeywords={module,datatype,trait,class,var,method,returns,requires,ensures,modifies,predicate,function,lemma,constructor,if,else,while,invariant,decreases,assert,old,forall,exists,true,false,new,return},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]"
+}
+
+\lstdefinestyle{reportcode}{
+  basicstyle=\footnotesize\ttfamily,
+  breaklines=true,
+  breakatwhitespace=true,
+  columns=fullflexible,
+  frame=single,
+  keepspaces=true,
+  showstringspaces=false,
+  tabsize=2
+}
+
+\lstset{style=reportcode}
+
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{P}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+
+\begin{document}
+
+\KNUTitlePageMake[
+  type={Звіт з лабораторної роботи},
+  title={Формальна специфікація, верифікація та генерація C\# коду для системи кавового автомата за допомогою Dafny},
+  studentInfo={Студент групи Інф-1},
+  student={Божевський Іван Петрович},
+  studentSignature={false},
+  year={2026}
+]
+
+\KNUContents
+
+\section{Постановка задачі}
+
+Потрібно реалізувати формальну модель кавового автомата з використанням мови Dafny та виконати верифікацію основної бізнес-логіки системи.
+
+Модель має описувати роботу кавового автомата, який підтримує конфігуроване меню напоїв, перевірку ресурсів, обробку замовлення, взаємодію з банківським терміналом, сервісний режим та стан апаратної помилки.
+
+Основна логіка системи реалізується в Dafny як verified core. У цій частині потрібно описати стани автомата, рецепти напоїв, ресурси, результати операцій, інваріанти коректності та допустимі переходи між станами. Коректність моделі має перевірятися засобами Dafny через передумови, постумови та глобальний інваріант \Ident{Valid()}.
+
+Після верифікації Dafny-модель має бути перетворена у C\# код. Для демонстрації роботи системи потрібно реалізувати C\# застосунок, який використовує згенерований код через facade. Конкретна реалізація банківського термінала також виконується на стороні C\#, тоді як у Dafny описується лише його абстрактний контракт.
+
+У межах роботи необхідно:
+\begin{itemize}
+\item побудувати формальну модель кавового автомата в Dafny;
+\item описати стани системи, рецепти напоїв, ресурси та результати операцій;
+\item сформулювати інваріант коректності \Ident{Valid()};
+\item реалізувати переходи між станами через методи з контрактами;
+\item додати безпечні \Ident{Try...}-методи для зовнішнього C\# коду;
+\item описати контракт платіжного термінала як Dafny \Ident{trait};
+\item реалізувати консольну версію банківського термінала в C\#;
+\item згенерувати C\# код із Dafny-моделі;
+\item створити C\# facade над згенерованими Dafny-типами;
+\item реалізувати консольну демонстраційну оболонку.
+\end{itemize}
+
+\section{Формування вимог до системи}
+
+На основі постановки задачі було сформовано функціональні вимоги до системи та властивості безпеки, які мають бути забезпечені формальною моделлю.
+
+Функціональні вимоги описують очікувану поведінку кавового автомата з погляду користувацького сценарію, роботи з меню, ресурсами, оплатою та службовими режимами. Властивості безпеки визначають обмеження, які система не повинна порушувати в жодному коректному стані.
+
+\begin{table}
+\caption{Функціональні вимоги до системи}
+\label{tab:functional-requirements}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.16\textwidth}|P{0.76\textwidth}|}
+\hline
+\textbf{Позначення} & \textbf{Вимога} \\
+\hline
+FR-01 & Автомат має приймати меню напоїв під час створення об'єкта, а не містити напої, жорстко зашиті в коді. \\
+\hline
+FR-02 & Кожен напій має описуватися рецептом: ідентифікатором, назвою, ціною та кількістю води, зерен і молока. \\
+\hline
+FR-03 & Меню має бути валідним: непорожнім, з коректними рецептами та унікальними ідентифікаторами напоїв. \\
+\hline
+FR-04 & Автомат має дозволяти вибір тільки напою, що присутній у меню. \\
+\hline
+FR-05 & Перед підтвердженням оплати автомат має вимагати наявність вибраного напою і чашки. \\
+\hline
+FR-06 & Оплата має виконуватися через абстрактний банківський термінал, який повертає \Ident{Approved}, \Ident{Declined} або \Ident{Cancelled}. \\
+\hline
+FR-07 & До приготування можна перейти тільки після підтвердженої оплати. \\
+\hline
+FR-08 & Автомат має перевіряти достатність ресурсів перед оплатою, перед приготуванням і перед завершенням приготування. \\
+\hline
+FR-09 & Після успішного завершення приготування ресурси мають зменшуватися відповідно до рецепта. \\
+\hline
+FR-10 & Автомат має підтримувати сервісний режим і поповнення ресурсів. \\
+\hline
+FR-11 & Автомат має підтримувати стан апаратної помилки та відновлення після неї. \\
+\hline
+FR-12 & C\# UI має використовувати facade або safe API, а не викликати напряму методи з Dafny \Ident{requires}. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{table}
+\caption{Верифіковані властивості системи}
+\label{tab:safety-properties}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.16\textwidth}|P{0.76\textwidth}|}
+\hline
+\textbf{Позначення} & \textbf{Властивість} \\
+\hline
+SP-01 & Неможливо почати приготування без вибраного напою. \\
+\hline
+SP-02 & Неможливо почати приготування без вставленої чашки. \\
+\hline
+SP-03 & Неможливо почати приготування без підтвердженої оплати. \\
+\hline
+SP-04 & Неможливо приготувати напій, якщо ресурсів недостатньо. \\
+\hline
+SP-05 & Ресурси після приготування не стають від'ємними. \\
+\hline
+SP-06 & Якщо оплата відхилена або скасована, автомат не переходить у \Ident{PaymentConfirmed}. \\
+\hline
+SP-07 & У сервісному режимі не можна почати нове замовлення. \\
+\hline
+SP-08 & У станах \Ident{Error} і \Ident{ServiceMode} немає активного замовлення. \\
+\hline
+SP-09 & При неуспішному завершенні приготування ресурси не змінюються. \\
+\hline
+SP-10 & Звичайне скасування замовлення дозволене тільки до підтвердження оплати. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+
+\section{Огляд використаних технологій}
+Dafny є мовою програмування та специфікації, орієнтованою на автоматичну верифікацію програм. У Dafny методи можуть мати передумови, постумови, інваріанти циклів, модифікаційні рамки та леми. Такий підхід близький до design by contract, але відрізняється тим, що контракти не лише документують очікування, а й перевіряються статично.
+
+У цій роботі використано такі механізми Dafny:
+\begin{itemize}
+  \item \Ident{datatype} --- для опису станів автомата, результатів операцій, результатів платежу, рецепта та ресурсів;
+  \item \Ident{predicate} --- для опису валідності рецепта, меню, ресурсів та глобального інваріанта об'єкта;
+  \item \Ident{requires} --- для опису умов, за яких строгий метод може бути викликаний;
+  \item \Ident{ensures} --- для опису гарантованого стану після виконання методу;
+  \item \Ident{modifies} --- для явного зазначення, які об'єкти метод може змінювати;
+  \item \Ident{old(...)} --- для порівняння нового стану зі старим;
+  \item \Ident{lemma} --- для формулювання окремих доведених властивостей;
+  \item \Ident{trait} --- для опису абстрактного інтерфейсу платіжного термінала.
+\end{itemize}
+
+Перевірка Dafny базується на SMT-підході. З програми та її контрактів формуються логічні умови коректності. Далі ці умови передаються solver-у Z3. Якщо solver доводить усі умови, Dafny повідомляє, що програма пройшла verification. У межах роботи результатом перевірки є повідомлення \Ident{75 verified, 0 errors}.
+
+Dafny також підтримує генерацію C\# коду. Це дозволяє використовувати перевірене ядро в практичному застосунку. Водночас згенерований код містить специфічні типи на кшталт \Ident{Dafny.Sequence}, \Ident{BigInteger}, \Ident{dtor_*}. Тому в C\# частині проєкту додано facade \Ident{CoffeeMachineService}, який перетворює звичайні C\# DTO у generated Dafny-типи та назад.
+
+\section{Архітектура рішення}
+Архітектура рішення складається з чотирьох шарів: Dafny verified core, generated C\# код, C\# facade та консольна оболонка. Такий поділ дозволяє чітко відокремити частину, яка формально перевіряється, від частини, яка відповідає за взаємодію з користувачем.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/architecture.png}
+\caption{Архітектура рішення}
+\label{fig:architecture}
+\end{figure}
+
+На рисунку~\ref{fig:architecture} показано межі відповідальності. Dafny Core є єдиною формально перевіреною частиною. Він не містить конкретної реалізації банківського термінала, а тільки контракт \Ident{IPaymentTerminal}. Generated C\# є технічним артефактом, який створюється автоматично та не має редагуватися вручну. C\# facade адаптує generated API до звичайного C\# стилю. Console UI демонструє сценарії роботи автомата, але сам не є об'єктом Dafny verification.
+
+\section{Формальна модель системи}
+Формальна модель у модулі \Ident{Core} описує кавовий автомат як об'єкт зі станом, меню, ресурсами, вибраним напоєм, ознакою чашки, ознакою прийнятої оплати та посиланням на платіжний термінал.
+
+\subsection{Стани автомата}
+\begin{table}
+\caption{Стани кавового автомата}
+\label{tab:states}
+\scriptsize
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.23\textwidth}|P{0.30\textwidth}|P{0.33\textwidth}|P{0.25\textwidth}|}
+\hline
+\textbf{Стан} & \textbf{Зміст} & \textbf{Коректні дані} & \textbf{Основні переходи} \\
+\hline
+\Ident{Ready} & Автомат готовий до нового замовлення. & Напій не вибрано, чашки немає, оплату не прийнято. & start order; service mode. \\
+\hline
+\Ident{WaitingForDrinkSelection} & Користувач почав замовлення, але ще не вибрав напій. & Немає активного вибраного рецепта, немає чашки, немає оплати. & select drink; cancel. \\
+\hline
+\Ident{WaitingForCup} & Напій вибрано, автомат очікує чашку. & Вибраний індекс коректний, чашки немає, оплату не прийнято. & insert cup; cancel. \\
+\hline
+\Ident{WaitingForPayment} & Чашку вставлено, автомат очікує результат оплати. & Напій вибрано, чашка є, оплата ще не прийнята. & confirm payment; cancel. \\
+\hline
+\Ident{PaymentConfirmed} & Платіжний термінал підтвердив оплату. & Напій вибрано, чашка є, оплата прийнята, ресурсів достатньо. & start brewing. \\
+\hline
+\Ident{Brewing} & Автомат готує напій. & Напій вибрано, чашка є, оплата прийнята, ресурсів достатньо. & finish brewing. \\
+\hline
+\Ident{Completed} & Напій приготовано. & Напій вибрано, чашка є, оплата прийнята; ресурси вже списано. & reset. \\
+\hline
+\Ident{Error} & Апаратна помилка. & Активного замовлення немає: \Ident{selectedIndex == -1}, \Ident{hasCup == false}, \Ident{paymentAccepted == false}. & recover; service mode. \\
+\hline
+\Ident{ServiceMode} & Сервісний режим. & Активного замовлення немає. & refill; exit service. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Результати операцій}
+\begin{table}
+\caption{Результати операцій автомата}
+\label{tab:operation-results}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.28\textwidth}|P{0.64\textwidth}|}
+\hline
+\textbf{Результат} & \textbf{Зміст} \\
+\hline
+\Ident{Success} & Операцію успішно виконано. \\
+\hline
+\Ident{InvalidState} & Операцію викликано в недопустимому стані workflow. \\
+\hline
+\Ident{DrinkNotFound} & Напою з указаним ідентифікатором немає в меню. \\
+\hline
+\Ident{DrinkNotSelected} & Операція потребує вибраного напою, але напій не вибрано. \\
+\hline
+\Ident{CupMissing} & Операція потребує чашки, але чашку не вставлено. \\
+\hline
+\Ident{PaymentMissing} & Оплату не підтверджено, хоча операція її потребує. \\
+\hline
+\Ident{PaymentDeclined} & Банківський термінал відхилив оплату. \\
+\hline
+\Ident{PaymentCancelled} & Користувач скасував оплату на терміналі. \\
+\hline
+\Ident{InsufficientResources} & Для вибраного рецепта недостатньо ресурсів. \\
+\hline
+\Ident{InvalidResources} & Передані ресурси некоректні, наприклад від'ємні. \\
+\hline
+\Ident{InServiceMode} & Операція заборонена, бо автомат у сервісному режимі. \\
+\hline
+\Ident{HardwareError} & Операція заборонена, бо автомат у стані апаратної помилки. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\subsection{Модель рецепта та ресурсів}
+\begin{table}
+\caption{Поля рецепта напою}
+\label{tab:recipe}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.25\textwidth}|P{0.22\textwidth}|P{0.45\textwidth}|}
+\hline
+\textbf{Поле} & \textbf{Тип} & \textbf{Призначення} \\
+\hline
+\Ident{id} & \Ident{int} & Унікальний ідентифікатор напою в меню. \\
+\hline
+\Ident{name} & \Ident{string} & Назва напою, яка не може бути порожньою. \\
+\hline
+\Ident{price} & \Ident{int} & Ціна напою; має бути більшою за нуль. \\
+\hline
+\Ident{requiredWater} & \Ident{int} & Кількість води, необхідна для приготування. \\
+\hline
+\Ident{requiredBeans} & \Ident{int} & Кількість кавових зерен, необхідна для приготування. \\
+\hline
+\Ident{requiredMilk} & \Ident{int} & Кількість молока, необхідна для приготування. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\begin{table}
+\caption{Поля ресурсів автомата}
+\label{tab:resources}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.25\textwidth}|P{0.22\textwidth}|P{0.45\textwidth}|}
+\hline
+\textbf{Поле} & \textbf{Тип} & \textbf{Призначення} \\
+\hline
+\Ident{water} & \Ident{int} & Доступна кількість води. \\
+\hline
+\Ident{beans} & \Ident{int} & Доступна кількість кавових зерен. \\
+\hline
+\Ident{milk} & \Ident{int} & Доступна кількість молока. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Меню задано як \Ident{seq<Recipe>}, тобто як послідовність рецептів. Це принципово відрізняється від моделі, у якій набір напоїв фіксується через \Ident{enum}. Такий підхід дозволяє створювати автомат із довільним валідним меню: наприклад, з еспресо, лате, капучино або будь-якими іншими рецептами, якщо вони задовольняють формальним умовам валідності.
+
+\section{Валідація меню і ресурсів}
+Коректність меню та ресурсів описано окремими предикатами. Це зроблено для того, щоб правила валідації можна було використовувати в конструкторі, інваріанті та контрактах методів.
+
+\begin{lstlisting}[language=Dafny,caption={Ключова ідея предиката валідності рецепта}]
+predicate ValidRecipe(recipe: Recipe) {
+  recipe.id >= 0 &&
+  |recipe.name| > 0 &&
+  recipe.price > 0 &&
+  recipe.requiredWater >= 0 &&
+  recipe.requiredBeans >= 0 &&
+  recipe.requiredMilk >= 0 &&
+  (recipe.requiredWater > 0 ||
+   recipe.requiredBeans > 0 ||
+   recipe.requiredMilk > 0)
+}
+\end{lstlisting}
+
+Предикат \Ident{ValidRecipe} забороняє рецепти з від'ємними ресурсами, нульовою або від'ємною ціною, порожньою назвою та рецепти, які не споживають жодного ресурсу. Остання умова важлива, оскільки інакше можна було б створити напій, який коштує гроші, але не має фізичного рецепта.
+
+\begin{table}
+\caption{Предикати валідації}
+\label{tab:validation-predicates}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.30\textwidth}|P{0.62\textwidth}|}
+\hline
+\textbf{Предикат або функція} & \textbf{Призначення} \\
+\hline
+\Ident{ValidRecipe(recipe)} & Перевіряє коректність одного рецепта. \\
+\hline
+\Ident{UniqueDrinkIds(menu)} & Гарантує, що різні позиції меню не мають однакового \Ident{id}. \\
+\hline
+\Ident{ValidMenu(menu)} & Гарантує, що меню непорожнє, усі рецепти валідні, а ідентифікатори унікальні. \\
+\hline
+\Ident{NonNegativeResources(resources)} & Забороняє від'ємні ресурси автомата. \\
+\hline
+\Ident{HasEnoughResources(resources, recipe)} & Перевіряє, що для рецепта достатньо води, зерен і молока. \\
+\hline
+\Ident{ConsumeResources(resources, recipe)} & Обчислює нові ресурси після списання рецепта. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Функція \Ident{ConsumeResources} не виконує перевірку достатності ресурсів самостійно. Вона лише задає арифметичну трансформацію. Коректне використання цієї функції забезпечується передумовами і постумовами методів \Ident{FinishBrewing} та \Ident{TryFinishBrewing}.
+
+\section{Інваріант коректності Valid()}
+Глобальний інваріант \Ident{Valid()} задає множину допустимих станів об'єкта \Ident{CoffeeMachine}. Його роль полягає в тому, щоб зв'язати абстрактний стан workflow з фактичними полями об'єкта: вибраним напоєм, чашкою, оплатою та ресурсами.
+
+Усі основні методи автомата мають передумову \Ident{requires Valid()} і постумову \Ident{ensures Valid()}. Це означає, що методи можуть виконуватися тільки з коректного стану та повинні завершуватися також у коректному стані.
+
+Нижче наведено скорочений фрагмент предиката \Ident{Valid()}, який ілюструє, як у Dafny формально пов'язуються значення поля \Ident{state} з іншими полями об'єкта. У фрагменті залишено тільки найбільш показові умови; повна версія також містить перевірку меню, ресурсів і допустимості індексу вибраного напою.
+
+\begin{lstlisting}[language=Dafny,caption={Фрагмент глобального інваріанта Valid()}]
+predicate Valid()
+  reads this
+{
+  ValidMenu(menu) &&
+  NonNegativeResources(resources) &&
+  -1 <= selectedIndex < |menu| &&
+
+  (state == Ready ==>
+    selectedIndex == -1 && !hasCup && !paymentAccepted) &&
+
+  (state == WaitingForPayment ==>
+    HasSelectedDrink() && hasCup && !paymentAccepted) &&
+
+  (state == PaymentConfirmed ==>
+    HasSelectedDrink() && hasCup && paymentAccepted &&
+    SelectedDrinkHasEnoughResources()) &&
+
+  (state == Brewing ==>
+    HasSelectedDrink() && hasCup && paymentAccepted &&
+    SelectedDrinkHasEnoughResources()) &&
+
+  ((state == Error || state == ServiceMode) ==>
+    selectedIndex == -1 && !hasCup && !paymentAccepted)
+}
+\end{lstlisting}
+
+\begin{longtable}{|P{0.25\textwidth}|P{0.68\textwidth}|}
+\caption{Умови інваріанта \Ident{Valid()} для станів}
+\label{tab:valid-invariant}\\
+\hline
+\textbf{Стан} & \textbf{Умови коректності} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Стан} & \textbf{Умови коректності} \\
+\hline
+\endhead
+\Ident{Ready} & Меню валідне, ресурси невід'ємні, напій не вибрано, чашки немає, оплату не прийнято. \\
+\hline
+\Ident{WaitingForDrinkSelection} & Замовлення почато, але напій не вибрано; чашки немає; оплату не прийнято. \\
+\hline
+\Ident{WaitingForCup} & Напій вибрано; чашки ще немає; оплату не прийнято. \\
+\hline
+\Ident{WaitingForPayment} & Напій вибрано; чашка є; оплату ще не прийнято. \\
+\hline
+\Ident{PaymentConfirmed} & Напій вибрано; чашка є; оплату прийнято; для рецепта достатньо ресурсів. \\
+\hline
+\Ident{Brewing} & Напій вибрано; чашка є; оплату прийнято; для рецепта достатньо ресурсів. \\
+\hline
+\Ident{Completed} & Напій вибрано; чашка є; оплату прийнято; приготування завершено. \\
+\hline
+\Ident{Error} & Активного замовлення немає: \Ident{selectedIndex == -1}, \Ident{hasCup == false}, \Ident{paymentAccepted == false}. \\
+\hline
+\Ident{ServiceMode} & Активного замовлення немає: \Ident{selectedIndex == -1}, \Ident{hasCup == false}, \Ident{paymentAccepted == false}. \\
+\hline
+\end{longtable}
+
+Особливо важливими є умови для \Ident{PaymentConfirmed} і \Ident{Brewing}. Вони гарантують, що автомат не може перейти до приготування без вибраного напою, чашки, оплати й достатніх ресурсів. Ці вимоги не розпорошені по UI-коду, а зафіксовані у verified core.
+
+\section{Workflow кавового автомата}
+Основний workflow автомата є лінійним, але має кілька альтернативних гілок: скасування до підтвердження оплати, відхилення або скасування платежу, сервісний режим, апаратна помилка та відновлення.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/state-transitions.png}
+\caption{Діаграма переходів між станами автомата}
+\label{fig:state-transitions}
+\end{figure}
+
+{\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{longtable}{|P{0.19\textwidth}|P{0.20\textwidth}|P{0.16\textwidth}|P{0.21\textwidth}|P{0.13\textwidth}|}
+\caption{Основні переходи станів}
+\label{tab:transitions}\\
+\hline
+\textbf{Операція} & \textbf{Початковий стан} & \textbf{Новий стан} & \textbf{Умови} & \textbf{Помилка} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Операція} & \textbf{Початковий стан} & \textbf{Новий стан} & \textbf{Умови} & \textbf{Помилка} \\
+\hline
+\endhead
+\Ident{TryBeginOrder} & \Ident{Ready} & \Ident{WaitingForDrinkSelection} & Автомат не в сервісі й не в помилці. & \Ident{InvalidState}, \Ident{InServiceMode}, \Ident{HardwareError}. \\
+\hline
+\Ident{TrySelectDrink} & \Ident{WaitingForDrinkSelection} & \Ident{WaitingForCup} & Напій існує в меню. & \Ident{DrinkNotFound}, \Ident{InvalidState}. \\
+\hline
+\Ident{TryInsertCup} & \Ident{WaitingForCup} & \Ident{WaitingForPayment} & Напій уже вибрано. & \Ident{InvalidState}. \\
+\hline
+\Ident{TryConfirmPayment} & \Ident{WaitingForPayment} & \Ident{PaymentConfirmed} або без зміни & Чашка є, ресурсів достатньо, термінал повертає результат. & \Ident{PaymentDeclined}, \Ident{PaymentCancelled}, \Ident{InsufficientResources}. \\
+\hline
+\Ident{TryStartBrewing} & \Ident{PaymentConfirmed} & \Ident{Brewing} & Оплата прийнята, ресурсів достатньо. & \Ident{InvalidState}, \Ident{PaymentMissing}. \\
+\hline
+\Ident{TryFinishBrewing} & \Ident{Brewing} & \Ident{Completed} & Ресурсів достатньо. & \Ident{InvalidState}, \Ident{InsufficientResources}. \\
+\hline
+\Ident{TryCancelOrder} & До \Ident{PaymentConfirmed} & \Ident{Ready} & Скасування до прийняття оплати. & \Ident{InvalidState} після \Ident{PaymentConfirmed}. \\
+\hline
+\Ident{TryEnterServiceMode} & \Ident{Ready} або \Ident{Error} & \Ident{ServiceMode} & Немає активного звичайного workflow. & \Ident{InvalidState}. \\
+\hline
+\Ident{TryRefillResources} & \Ident{ServiceMode} & \Ident{ServiceMode} & Нові ресурси невід'ємні. & \Ident{InvalidState}, \Ident{InvalidResources}. \\
+\hline
+\Ident{TryRecoverFromError} & \Ident{Error} & \Ident{Ready} & Автомат у стані помилки. & \Ident{InvalidState}. \\
+\hline
+\end{longtable}
+}
+
+\section{Контракти методів}
+У Dafny контракти є центральним способом опису очікуваної поведінки методів. Строгі методи, наприклад \Ident{StartBrewing} або \Ident{FinishBrewing}, мають передумови, які повинен довести Dafny-код, що їх викликає. Для зовнішнього C\# коду такі методи небезпечні, бо C\# компілятор не перевіряє Dafny \Ident{requires}. Саме тому в моделі створено safe API: методи \Ident{Try...}, які самі перевіряють стан і повертають \Ident{OperationResult}.
+
+\begin{lstlisting}[language=Dafny,caption={Скорочена форма safe-методу оплати}]
+method TryConfirmPayment() returns (result: OperationResult)
+  requires Valid()
+  modifies this
+  ensures Valid()
+  ensures resources == old(resources)
+  ensures result == Success ==> state == PaymentConfirmed
+  ensures result == PaymentDeclined ==> state == old(state)
+  ensures result == PaymentCancelled ==> state == old(state)
+\end{lstlisting}
+
+У цьому прикладі важливими є кілька моментів. По-перше, метод зберігає \Ident{Valid()}. По-друге, ресурси не змінюються під час оплати. По-третє, \Ident{PaymentDeclined} і \Ident{PaymentCancelled} не переводять автомат у \Ident{PaymentConfirmed}.
+
+\begin{lstlisting}[language=Dafny,caption={Скорочена ідея старту приготування}]
+method TryStartBrewing() returns (result: OperationResult)
+  requires Valid()
+  modifies this
+  ensures Valid()
+  ensures result == Success ==> state == Brewing
+  ensures result != Success ==> state == old(state)
+\end{lstlisting}
+
+Контракт \Ident{TryStartBrewing} гарантує, що при неуспіху стан не змінюється. У реалізації перед переходом до \Ident{Brewing} перевіряються вибраний напій, чашка, прийнята оплата та достатність ресурсів.
+
+\begin{lstlisting}[language=Dafny,caption={Ресурсні постумови завершення приготування}]
+ensures result == Success ==>
+  resources.water == old(resources).water -
+    old(menu)[old(selectedIndex)].requiredWater
+ensures result != Success ==> resources == old(resources)
+ensures NonNegativeResources(resources)
+\end{lstlisting}
+
+Тут \Ident{old(...)} дозволяє точно пов'язати нові ресурси з ресурсами до виклику методу. Це не просто тест на конкретному прикладі, а загальна властивість для всіх допустимих станів.
+
+\section{Абстрактний банківський термінал}
+Оплата змодельована через окремий тип \Ident{PaymentResult} і trait \Ident{IPaymentTerminal}. Такий підхід дозволяє відокремити verified core від зовнішньої системи. Dafny не моделює реальний банк, мережевий протокол, PIN-код або карткову інфраструктуру. Натомість він фіксує контракт: термінал приймає додатну суму і повертає один із трьох результатів.
+
+\begin{lstlisting}[language=Dafny,caption={Абстрактний контракт платіжного термінала}]
+datatype PaymentResult = Approved | Declined | Cancelled
+
+trait IPaymentTerminal {
+  method Pay(amount: int) returns (result: PaymentResult)
+    requires amount > 0
+}
+\end{lstlisting}
+
+\begin{table}
+\caption{Реакція автомата на результат термінала}
+\label{tab:payment-reactions}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.25\textwidth}|P{0.67\textwidth}|}
+\hline
+\textbf{Результат термінала} & \textbf{Реакція автомата} \\
+\hline
+\Ident{Approved} & Встановити \Ident{paymentAccepted := true}, перейти у \Ident{PaymentConfirmed}, повернути \Ident{Success}. \\
+\hline
+\Ident{Declined} & Не змінювати стан замовлення, залишитися в очікуванні оплати, повернути \Ident{PaymentDeclined}. \\
+\hline
+\Ident{Cancelled} & Не змінювати стан замовлення, залишитися в очікуванні оплати, повернути \Ident{PaymentCancelled}. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Конкретна реалізація \Ident{ConsoleBankTerminal} написана в C\#. Вона реалізує згенерований інтерфейс \Ident{Core.IPaymentTerminal}. Користувач бачить три опції: схвалити, відхилити або скасувати оплату.
+
+\begin{lstlisting}[language={[Sharp]C},caption={Ідея C\# реалізації термінала}]
+Console.WriteLine("1. Approve");
+Console.WriteLine("2. Decline");
+Console.WriteLine("3. Cancel");
+
+return choice switch {
+  "1" => Core.PaymentResult.create_Approved(),
+  "2" => Core.PaymentResult.create_Declined(),
+  "3" => Core.PaymentResult.create_Cancelled(),
+  _ => ...
+};
+\end{lstlisting}
+
+У межах формальної моделі важливо не те, як саме користувач натискає кнопку в C\# консолі, а те, що verified core правильно обробляє всі можливі результати термінала.
+
+\section{Списання ресурсів}
+Ресурси списуються не під час вибору напою і не під час оплати. Вони змінюються тільки після успішного завершення приготування. Це відповідає предметній логіці: відхилена оплата або помилка до початку приготування не повинні витрачати воду, зерна або молоко.
+
+Для вибраного рецепта формула списання має вигляд:
+\begin{equation}
+\begin{aligned}
+water' &= water - requiredWater,\\
+beans' &= beans - requiredBeans,\\
+milk' &= milk - requiredMilk.
+\end{aligned}
+\end{equation}
+
+\begin{table}
+\caption{Ресурсні гарантії}
+\label{tab:resource-guarantees}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.34\textwidth}|P{0.58\textwidth}|}
+\hline
+\textbf{Гарантія} & \textbf{Пояснення} \\
+\hline
+Ресурси не списуються під час оплати. & \Ident{TryConfirmPayment} має постумову \Ident{resources == old(resources)}. \\
+\hline
+Ресурси списуються тільки при успішному завершенні приготування. & \Ident{TryFinishBrewing} змінює ресурси лише при \Ident{Success}. \\
+\hline
+Неуспішне завершення не змінює ресурси. & Постумова \Ident{result != Success ==> resources == old(resources)}. \\
+\hline
+Ресурси після списання невід'ємні. & Постумова \Ident{NonNegativeResources(resources)} і передумова достатності ресурсів. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\section{Властивості, перевірені Dafny}
+Перевірені властивості не є окремими тестами. Вони випливають із предикатів, інваріантів, контрактів методів і лем. Dafny доводить їх для всіх станів, які задовольняють передумови.
+
+{\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{longtable}{|P{0.26\textwidth}|P{0.21\textwidth}|P{0.21\textwidth}|P{0.20\textwidth}|}
+\caption{Властивості, перевірені Dafny}
+\label{tab:verified-properties}\\
+\hline
+\textbf{Властивість} & \textbf{Де задано} & \textbf{Як перевіряється} & \textbf{Значення} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Властивість} & \textbf{Де задано} & \textbf{Як перевіряється} & \textbf{Значення} \\
+\hline
+\endhead
+Меню не порожнє. & \Ident{ValidMenu}. & Передумова конструктора та \Ident{Valid()}. & Немає автомата без меню. \\
+\hline
+Ідентифікатори напоїв унікальні. & \Ident{UniqueDrinkIds}. & Квантор по парах індексів. & Вибір за \Ident{id} однозначний. \\
+\hline
+Рецепт валідний. & \Ident{ValidRecipe}. & Перевірка ціни, назви, ресурсів. & Немає нульового фізичного рецепта. \\
+\hline
+Ресурси невід'ємні. & \Ident{NonNegativeResources}. & \Ident{Valid()} і постумови методів. & Автомат не має від'ємних запасів. \\
+\hline
+\Ident{Brewing} вимагає вибраний напій. & \Ident{Valid()}, лема \Ident{BrewingRequiresSelectedDrink}. & Розкриття інваріанта. & Немає приготування без рецепта. \\
+\hline
+\Ident{Brewing} вимагає чашку. & \Ident{Valid()}, лема \Ident{BrewingRequiresCup}. & Розкриття інваріанта. & Немає приготування без тари. \\
+\hline
+\Ident{Brewing} вимагає оплату. & \Ident{Valid()}, лема \Ident{BrewingRequiresPayment}. & Розкриття інваріанта. & Немає приготування без платежу. \\
+\hline
+\Ident{Brewing} вимагає ресурси. & \Ident{SelectedDrinkHasEnoughResources}. & Інваріант для \Ident{Brewing}. & Немає запуску рецепта без ресурсів. \\
+\hline
+\Ident{Declined} і \Ident{Cancelled} не ведуть до \Ident{PaymentConfirmed}. & Постумови \Ident{TryConfirmPayment}. & Аналіз усіх гілок платежу. & Безпечна реакція на банк. \\
+\hline
+Успішне приготування точно списує ресурси. & Постумови \Ident{TryFinishBrewing}. & Формули з \Ident{old(...)}. & Немає прихованого списання. \\
+\hline
+Неуспішне приготування не змінює ресурси. & Постумова \Ident{result != Success}. & Перевірка всіх error-гілок. & Немає втрати ресурсів при відмові. \\
+\hline
+\Ident{ServiceMode} не має активного замовлення. & \Ident{Valid()}. & Умова для стану \Ident{ServiceMode}. & Сервіс не змішується з workflow. \\
+\hline
+\Ident{Error} не має активного замовлення. & \Ident{Valid()}. & Умова для стану \Ident{Error}. & Аварійний стан очищує workflow. \\
+\hline
+\end{longtable}
+}
+
+\section{Генерація C\# коду}
+Після успішної verification Dafny-код транслюється у C\#. Генерований файл \Ident{CoffeeMachine.Core.cs} містить класи, інтерфейси та допоміжні типи, які відповідають Dafny-моделі. Цей файл не редагується вручну, оскільки будь-яка повторна генерація перезаписує його.
+
+Команда генерації має такий вигляд:
+\begin{lstlisting}[language={},caption={Команда генерації C\# коду}]
+dafny translate cs CoffeeMachine.Core\CoffeeMachine.Core.dfy `
+  --output CoffeeMachine.Core\CoffeeMachine.Core.cs
+\end{lstlisting}
+
+Generated C\# API є коректним артефактом, але не дуже зручним для ручного використання. Наприклад, рядки Dafny представляються через \Ident{Dafny.Sequence<Dafny.Rune>}, цілі числа через \Ident{BigInteger}, а поля datatype доступні як \Ident{dtor_price}, \Ident{dtor_requiredWater} тощо. Тому в C\# частині створено facade.
+
+\begin{table}
+\caption{Відповідність між Dafny-моделлю, generated C\# і facade}
+\label{tab:facade-mapping}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.28\textwidth}|P{0.30\textwidth}|P{0.34\textwidth}|}
+\hline
+\textbf{Dafny concept} & \textbf{Generated C\#} & \textbf{Facade / UI} \\
+\hline
+\Ident{Recipe} & \Ident{Core._IRecipe}, \Ident{dtor_*} & \Ident{DrinkDto}. \\
+\hline
+\Ident{Resources} & \Ident{Core._IResources} & \Ident{ResourcesDto}. \\
+\hline
+\Ident{OperationResult} & \Ident{Core._IOperationResult} & \Ident{OperationResultDto}. \\
+\hline
+\Ident{CoffeeMachine} & \Ident{Core.CoffeeMachine} & \Ident{CoffeeMachineService}. \\
+\hline
+\Ident{IPaymentTerminal} & \Ident{Core.IPaymentTerminal} & \Ident{ConsoleBankTerminal}. \\
+\hline
+\Ident{PaymentResult} & \Ident{Core._IPaymentResult} & Вибір користувача в terminal UI. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Facade також виконує попередню валідацію C\# DTO: перевіряє непорожнє меню, унікальність \Ident{Id}, додатну ціну, невід'ємні ресурси та наявність хоча б одного ресурсу в рецепті. Це не замінює Dafny verification, а робить зовнішній API зручнішим і зрозумілішим.
+
+\section{Демонстраційна консольна програма}
+Консольна програма демонструє практичне використання verified core. Вона не працює напряму зі згенерованими Dafny-типами, а створює \Ident{CoffeeMachineService}.
+
+\begin{lstlisting}[language={[Sharp]C},caption={Створення сервісу в C\# UI}]
+var machine = new CoffeeMachineService(
+    Drinks,
+    new ResourcesDto(500, 200, 100),
+    new ConsoleBankTerminal());
+\end{lstlisting}
+
+\begin{table}
+\caption{Демонстраційні сценарії}
+\label{tab:demo-scenarios}
+\small
+\begin{adjustbox}{max width=\textwidth}
+\begin{tabular}{|P{0.28\textwidth}|P{0.64\textwidth}|}
+\hline
+\textbf{Сценарій} & \textbf{Поведінка} \\
+\hline
+Успішне замовлення & Користувач починає замовлення, вибирає напій, вставляє чашку, термінал повертає \Ident{Approved}, автомат готує напій і списує ресурси. \\
+\hline
+Відхилена оплата & Термінал повертає \Ident{Declined}; verified core залишає автомат у \Ident{WaitingForPayment}, після чого UI викликає \Ident{CancelOrder} і повертає автомат у \Ident{Ready}. \\
+\hline
+Скасована оплата & Термінал повертає \Ident{Cancelled}; стан не переходить у \Ident{PaymentConfirmed}, після чого демонстраційний UI скасовує замовлення через safe API. \\
+\hline
+Недостатньо ресурсів & Facade позначає напій як \Ident{unavailable}; вибір такого напою повертає \Ident{InsufficientResources}. \\
+\hline
+Сервісний режим & Користувач переводить автомат у \Ident{ServiceMode}, поповнює ресурси, виходить у \Ident{Ready}. \\
+\hline
+Апаратна помилка & Користувач активує помилку, автомат переходить у \Ident{Error}; після recovery повертається в \Ident{Ready}. \\
+\hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+Порядок основного UI workflow узгоджений із verified core: спочатку старт замовлення, потім вибір напою, вставлення чашки, оплата через термінал, приготування та завершення. UI не питає суму платежу вручну: ціна береться з рецепта, а terminal prompt показує суму користувачу.
+
+\section{Результати верифікації}
+Перевірка Dafny-коду виконувалася командою:
+\begin{lstlisting}[language={},caption={Команда verification}]
+dafny verify --solver-path <path-to-z3> CoffeeMachine.Core\CoffeeMachine.Core.dfy
+\end{lstlisting}
+
+Підсумковий результат:
+\begin{lstlisting}[language={},caption={Результат Dafny verification}]
+Dafny program verifier finished with 75 verified, 0 errors
+\end{lstlisting}
+
+Окрему роль відіграє метод \Ident{DemonstrationScenario} у Dafny-моделі. Він не є UI-сценарієм, а verification scenario: у ньому послідовно викликаються safe \Ident{Try...}-методи, а Dafny перевіряє, що після кожного кроку виконуються очікувані властивості. У сценарії враховано і гілку успішної оплати, і гілку, де платіжний термінал може повернути неуспішний результат.
+
+Водночас Dafny не перевіряє консольне введення-виведення, правильність натискання клавіш користувачем, фактичну поведінку банківської системи або реалізацію UI. Формальна гарантія стосується verified core: якщо зовнішній термінал повернув один із результатів контракту, автомат правильно реагує на нього.
+
+\section{Обмеження моделі}
+Модель є достатньо детальною для демонстрації формальних методів, але має свідомі обмеження:
+\begin{itemize}
+  \item не моделюється реальний банківський протокол, мережевий обмін, авторизація картки або PIN-код;
+  \item Dafny не доводить коректність зовнішнього банку або консольного термінала, а тільки реакцію автомата на \Ident{Approved}, \Ident{Declined}, \Ident{Cancelled};
+  \item немає refund workflow після підтвердженої оплати, тому звичайне скасування після \Ident{PaymentConfirmed} заборонене;
+  \item не моделюється паралельність і одночасний доступ кількох користувачів;
+  \item не моделюються реальні сенсори чашки, температури, тиску або механічні відмови;
+  \item C\# UI і facade не верифікуються Dafny, хоча використовують safe API;
+  \item меню задається під час створення автомата й не змінюється під час роботи;
+  \item ресурси змінюються тільки через verified API, насамперед при завершенні приготування та refill у сервісному режимі.
+\end{itemize}
+
+Ці обмеження не є недоліком для навчальної роботи. Навпаки, вони явно задають межі формальної моделі та відокремлюють verified business logic від неверифікованої інфраструктури.
+
+\KNUUnnumberedSection{Висновки}
+У роботі реалізовано формальну модель кавового автомата мовою Dafny, перевірено її інваріанти та властивості, згенеровано C\# код і побудовано демонстраційну консольну програму. Модель охоплює конфігуроване меню напоїв, рецепти, ресурси, workflow замовлення, перевірку чашки, абстрактний банківський термінал, сервісний режим і апаратну помилку.
+
+Ключовим результатом є відокремлення verified core від UI. Dafny-модуль \Ident{Core} доводить, що автомат не переходить до приготування без вибраного напою, чашки, підтвердженої оплати та достатніх ресурсів; що відхилений або скасований платіж не переводить автомат у \Ident{PaymentConfirmed}; що ресурси не списуються під час оплати; що після успішного приготування ресурси зменшуються рівно відповідно до рецепта й не стають від'ємними.
+
+Dafny також допоміг зробити API безпечнішим для C\# інтеграції. Строгі методи з \Ident{requires} корисні всередині формальної моделі, але зовнішній C\# код має використовувати safe \Ident{Try...}-методи або facade. Саме тому було створено \Ident{CoffeeMachineService}, який приховує generated Dafny types і надає звичайний C\# API.
+
+У майбутньому модель можна розширити refund workflow, точнішим протоколом платіжного термінала, обліком решти, журналом подій, часовими обмеженнями, паралельними сценаріями та формальною моделлю сенсорів. Проте вже поточна версія демонструє основну перевагу формальних методів: критичні властивості системи перевіряються не набором окремих тестів, а логічним доведенням для всіх допустимих станів.
+
+\begin{thebibliography}{9}
+\bibitem{dafny-manual}
+Dafny Reference Manual. URL: \url{https://dafny.org/dafny/DafnyRef/DafnyRef}
+
+\bibitem{dafny-online}
+Dafny Documentation. URL: \url{https://dafny.org/}
+
+\bibitem{dafny-compilation}
+Dafny Compilation and Backends Documentation. URL: \url{https://dafny.org/latest/Compilation/}
+
+\bibitem{z3}
+Z3 Theorem Prover. Microsoft Research. URL: \url{https://github.com/Z3Prover/z3}
+
+\bibitem{microsoft-csharp}
+C\# documentation. Microsoft Learn. URL: \url{https://learn.microsoft.com/en-us/dotnet/csharp/}
+
+\bibitem{design-by-contract}
+Meyer B. Object-Oriented Software Construction. 2nd ed. Prentice Hall, 1997.
+\end{thebibliography}
+
+\appendix
+\KNUAppendixLetters
+\section{Короткі відомості про структуру проєкту}
+\begin{lstlisting}[language={},caption={Основні файли проєкту}]
+src/CoffeeMachine/CoffeeMachine.Core/CoffeeMachine.Core.dfy
+src/CoffeeMachine/CoffeeMachine.Core/CoffeeMachine.Core.cs
+src/CoffeeMachine/CoffeeMachine.UI/CoffeeMachineService.cs
+src/CoffeeMachine/CoffeeMachine.UI/ConsoleBankTerminal.cs
+src/CoffeeMachine/CoffeeMachine.UI/Program.cs
+src/CoffeeMachine/README.md
+\end{lstlisting}
+
+\section{Приклад запуску демонстраційного сценарію}
+\begin{lstlisting}[language={},caption={Скорочений фрагмент успішного сценарію}]
+Choose a drink:
+1. Espresso - 40 credits (available, water 50, beans 18, milk 0)
+2. Latte - 65 credits (available, water 40, beans 18, milk 100)
+
+Bank terminal: payment amount is 65 credits.
+1. Approve
+2. Decline
+3. Cancel
+
+Payment accepted. Starting brewing.
+Brewing...
+Latte is ready. Enjoy.
+Resources: water=460, beans=182, milk=0
+\end{lstlisting}
+
+\end{document}
